@@ -16,16 +16,16 @@ jobs:
         run: |
           set -euo pipefail
           for job in 159921496690 159921496964; do
-            if gh api "repos/$GH_REPO/actions/jobs/$job/logs" > job.log; then
+            if gh api --allow-escape-sequences "repos/$GH_REPO/actions/jobs/$job/logs" > job.log; then
               echo "Job $job"
               python3 - <<'PY'
           import re
           lines=open('job.log',errors='replace').read().splitlines()
           hits = [s[29:500] for s in lines if re.search('FAILURE:|[Ee]rror:|What went wrong|Could not |Compilation failed|Exception:|not found|BUILD FAILED|BUILD SUCCESSFUL| Caused by:|> Task .+ FAILED|Execution failed|cannot find symbol|undefined reference|^.{28} [> ]+ ',s)]
-          for line in hits[-65:]: print('Build |',line)
+          for line in hits[-65:]: print('Build |',repr(line))
           for i,s in enumerate(lines):
               if 'What went wrong' in s:
-                  for line in lines[i:i+20]: print('Result |',line[29:450])
+                  for line in lines[i:i+20]: print('Result |',repr(line[29:450]))
           PY
             fi
           done
