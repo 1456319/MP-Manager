@@ -1,80 +1,28 @@
-name: Verify installed Method Trace plugin
+name: Check the two public download links
 on:
   push:
     branches: [codex/trace-build-check]
 permissions:
   contents: read
-  actions: read
 jobs:
   diagnostics:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: 1bc252ca778ff657ed8116900da686904d667a5b
-          persist-credentials: false
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-      - uses: gradle/actions/setup-gradle@v4
-      - name: Check the Android preview certificate
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Verify both APKs through the public release URLs
         run: |
           set -euo pipefail
-          gh api repos/1456319/License-tracer/actions/artifacts/17827053929/zip > "$RUNNER_TEMP/plugin.zip"
-          echo "34cfc035b5f74e43f2e7dabc5c9c53de20c04b0596c9ee8ec9ef2af0a79f35a0  $RUNNER_TEMP/plugin.zip" | sha256sum -c -
-          unzip -p "$RUNNER_TEMP/plugin.zip" '*.apk' > Method-Trace.apk
-          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
-          "$signer" verify --print-certs-pem Method-Trace.apk > signing.txt
-          cert=$(openssl x509 -in signing.txt -outform DER | sha256sum | cut -d' ' -f1)
-          echo "Signer certificate SHA-256 $cert"
-          grep 'certificate SHA-256 digest' signing.txt
-          [[ "$cert" =~ ^[a-fA-F0-9]{64}$ ]]
-      - name: Exercise discovery on an isolated installation
-        run: |
-          set -eo pipefail
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0" "ndk;29.0.14206865" "cmake;3.22.1" 2>&1 | tr '\r' '\n' | tail -n 8
-          python3 - <<'PY'
-          from pathlib import Path
-          p=Path('app/src/androidTest/java/io/github/abdurazaaqmohammed/feature/system/ToolsHubDialogInstrumentedTest.java')
-          test="""
-              @Test public void installedMethodTrace() throws Exception {
-                  String pkg = "app.p01e575440d404553bf491bdfeeccc24d.preview";
-                  var plugins = PluginHost.queryIncludingDisabled(context, PluginContracts.ACTION_FILE_MENU);
-                  assertTrue("Discover installed action", plugins.stream().anyMatch(plugin ->
-                          pkg.equals(plugin.packageName) && "methodtrace.inspect".equals(plugin.pluginId)));
-                  assertFalse("Trust requires confirmation", PluginHost.isTrusted(context, pkg));
-                  instrumentation.runOnMainSync(() -> ((EditText)host.findViewById(R.id.tools_search))
-                          .setText("Method Trace"));
-                  pollUntil(() -> gridAdapterCount() == 2 && decorTextShown("Inspect with Method Trace"),
-                          "Show one installed plugin instead of the download card");
-                  instrumentation.runOnMainSync(() -> {
-                      View card = grid().findViewHolderForAdapterPosition(1).itemView;
-                      assertEquals(View.GONE, card.findViewById(R.id.tool_badge).getVisibility());
-                      assertTrue(card.performClick());
-                  });
-                  View dialog = pollByTitle("Inspect with Method Trace", 20000);
-                  assertNotNull("Show plugin and certificate", dialog);
-                  pollUntil(() -> all(dialog, TextView.class).stream().anyMatch(t ->
-                          "Download latest APK".contentEquals(t.getText())), "Offer the update button");
-                  clickButton(dialog, android.R.id.button1);
-                  pollUntil(() -> PluginHost.isTrusted(context, pkg), "Trust selected plugin");
-              }
-          """
-          p.write_text(p.read_text().replace("import android.content.Context;", "import android.content.Context;\nimport io.github.abdurazaaqmohammed.plugins.ipc.PluginHost;\nimport io.github.abdurazaaqmohammed.plugins.ipc.PluginContracts;").rstrip()[:-1] + test + "}\n")
-          PY
-          bash gradlew :app:assembleLiteDebug :app:assembleLiteDebugAndroidTest -PeditorRegressionBuild -PtraceEmulatorBuild --max-workers=2 --console=plain --quiet 2>&1 | tail -n 50
-          sudo chown "$(id -un)" /dev/kvm
-      - uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
-        with:
-          api-level: 35
-          arch: x86_64
-          disable-animations: true
-          script: |
-            adb install Method-Trace.apk
-            bash gradlew :app:connectedLiteDebugAndroidTest -PeditorRegressionBuild -PtraceEmulatorBuild "-Pandroid.testInstrumentationRunnerArguments.class=io.github.abdurazaaqmohammed.feature.system.ToolsHubDialogInstrumentedTest#installedMethodTrace" --max-workers=2 --console=plain --quiet
-      - if: failure()
-        run: find app/build/outputs/androidTest-results -name '*.xml' -exec head -c 2500 {} \; || true
+          check_apk() {
+            local repo="$1" name="$2" base="https://github.com/1456319/$1/releases/latest/download"
+            curl -fsSL --retry 3 --retry-all-errors "$base/$name" -o "$name"
+            curl -fsSL --retry 3 --retry-all-errors "$base/$name.sha256" -o "$name.sha256"
+            sha256sum -c "$name.sha256"
+            sha256sum "$name"
+            "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$name" | grep 'certificate SHA-256 digest'
+          }
+          check_apk MP-Manager MP-Manager-Trace.apk
+          for attempt in {1..50}; do
+            if curl -fsSL https://github.com/1456319/License-tracer/releases/latest/download/Method-Trace.apk.sha256 -o /dev/null; then break; fi
+            sleep 12
+          done
+          check_apk License-tracer Method-Trace.apk
