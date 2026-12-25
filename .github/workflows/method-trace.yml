@@ -26,7 +26,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Install Android build tools
         run: |
-          sdkmanager "platforms;android-37" "build-tools;37.0.0" "ndk;29.0.14206865" "cmake;3.22.1"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" "build-tools;37.0.0" "ndk;29.0.14206865" "cmake;3.22.1"
           python3 tools/check-ui-system.py --files app/src/main/java/io/github/abdurazaaqmohammed/feature/system/ToolsHubActivity.java
       - name: Build the isolated Android app
         env:
@@ -81,7 +81,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Compile the test app
         run: |
-          sdkmanager "platforms;android-37" "build-tools;37.0.0" "ndk;29.0.14206865" "cmake;3.22.1"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" "build-tools;37.0.0" "ndk;29.0.14206865" "cmake;3.22.1"
           bash gradlew :app:assembleLiteDebug :app:assembleLiteDebugAndroidTest -PeditorRegressionBuild -Pandroid.injected.build.abi=x86_64 --max-workers=2 --console=plain
           "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging app/build/outputs/apk/lite/debug/*.apk > info.txt
           grep -F "package: name='io.github.abdurazaaqmohammed.MPManager.editorregression'" info.txt
