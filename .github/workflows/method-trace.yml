@@ -26,7 +26,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Install Android build tools
         run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" "build-tools;37.0.0" "ndk;29.0.14206865" "cmake;3.22.1"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0" "ndk;29.0.14206865" "cmake;3.22.1"
           python3 tools/check-ui-system.py --files app/src/main/java/io/github/abdurazaaqmohammed/feature/system/ToolsHubActivity.java
       - name: Build the isolated Android app
         env:
@@ -49,9 +49,9 @@ jobs:
               -keyalg RSA -keysize 3072 -validity 3650 -dname "CN=MP Manager Trace Preview"
           fi
           unset SIGNING_KEY
-          bash gradlew :app:assembleLiteRelease -PmethodTraceBuild -Pandroid.injected.build.abi=arm64-v8a --max-workers=2 --console=plain --stacktrace
+          bash gradlew :app:assembleFullRelease -PmethodTraceBuild -Pandroid.injected.build.abi=arm64-v8a --max-workers=2 --console=plain --stacktrace
           mkdir dist
-          cp app/build/outputs/apk/lite/release/*.apk dist/MP-Manager-Trace.apk
+          cp app/build/outputs/apk/full/release/*.apk dist/MP-Manager-Trace.apk
           cd dist
           tools="$ANDROID_HOME/build-tools/37.0.0"
           "$tools/apksigner" verify --print-certs MP-Manager-Trace.apk > certificate.txt
@@ -81,7 +81,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Compile the test app
         run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" "build-tools;37.0.0" "ndk;29.0.14206865" "cmake;3.22.1"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0" "ndk;29.0.14206865" "cmake;3.22.1"
           bash gradlew :app:assembleLiteDebug :app:assembleLiteDebugAndroidTest -PeditorRegressionBuild -Pandroid.injected.build.abi=x86_64 --max-workers=2 --console=plain
           "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging app/build/outputs/apk/lite/debug/*.apk > info.txt
           grep -F "package: name='io.github.abdurazaaqmohammed.MPManager.editorregression'" info.txt
@@ -127,7 +127,7 @@ jobs:
           head=$(gh api "repos/$GH_REPO/git/ref/heads/$GITHUB_REF_NAME" --jq .object.sha)
           [[ "$head" == "$GITHUB_SHA" ]] || exit 0
           gh release create "$tag" MP-Manager-Trace.apk MP-Manager-Trace.apk.sha256 \
-            --title "MP Manager Trace · Lite ARM64 · $GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" \
+            --title "MP Manager Trace · Full ARM64 · $GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" \
             --target "$GITHUB_SHA" --notes-file notes.md --latest
           gh release download "$tag" --pattern MP-Manager-Trace.apk --dir downloaded
           (cd downloaded && sha256sum -c ../MP-Manager-Trace.apk.sha256)
