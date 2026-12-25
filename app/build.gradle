@@ -22,6 +22,9 @@ android {
     defaultConfig {
         applicationId "io.github.abdurazaaqmohammed.MPManager"
         manifestPlaceholders["launcherLabel"] = project.hasProperty("methodTraceBuild") ? "MP Manager Trace" : "MP Manager"
+        if (project.hasProperty("editorRegressionBuild") && project.hasProperty("traceEmulatorBuild")) {
+            ndk { abiFilters 'x86_64' }
+        }
         minSdk 23
         targetSdk 37
         multiDexEnabled true

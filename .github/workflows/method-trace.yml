@@ -26,7 +26,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Install Android build tools
         run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0" "ndk;29.0.14206865" "cmake;3.22.1"
+          set -eo pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0" "ndk;29.0.14206865" "cmake;3.22.1" 2>&1 | tr '\r' '\n' | tail -n 15
           python3 tools/check-ui-system.py --files app/src/main/java/io/github/abdurazaaqmohammed/feature/system/ToolsHubActivity.java
       - name: Build the isolated Android app
         env:
@@ -49,7 +50,7 @@ jobs:
               -keyalg RSA -keysize 3072 -validity 3650 -dname "CN=MP Manager Trace Preview"
           fi
           unset SIGNING_KEY
-          bash gradlew :app:assembleFullRelease -PmethodTraceBuild -Pandroid.injected.build.abi=arm64-v8a --max-workers=2 --console=plain --stacktrace
+          bash gradlew :app:assembleFullRelease -PmethodTraceBuild -Pmp.arm64Only=true --max-workers=2 --console=plain --quiet 2>&1 | tail -n 100
           mkdir dist
           cp app/build/outputs/apk/full/release/*.apk dist/MP-Manager-Trace.apk
           cd dist
@@ -57,8 +58,10 @@ jobs:
           "$tools/apksigner" verify --print-certs MP-Manager-Trace.apk > certificate.txt
           "$tools/aapt" dump badging MP-Manager-Trace.apk > info.txt
           grep -F "package: name='io.github.abdurazaaqmohammed.MPManager.methodtrace'" info.txt
-          grep -F "application-label:'MP Manager Trace'" info.txt
-          grep -F "arm64-v8a" info.txt
+          "$tools/aapt" dump xmltree MP-Manager-Trace.apk AndroidManifest.xml > manifest.txt
+          grep -F 'android:label(' manifest.txt | grep -F '"MP Manager Trace"'
+          rm manifest.txt
+          grep -E "^native-code: +'arm64-v8a' *$" info.txt
           sha256sum MP-Manager-Trace.apk > MP-Manager-Trace.apk.sha256
       - uses: actions/upload-artifact@v4
         with:
@@ -81,8 +84,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Compile the test app
         run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0" "ndk;29.0.14206865" "cmake;3.22.1"
-          bash gradlew :app:assembleLiteDebug :app:assembleLiteDebugAndroidTest -PeditorRegressionBuild -Pandroid.injected.build.abi=x86_64 --max-workers=2 --console=plain
+          set -eo pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0" "ndk;29.0.14206865" "cmake;3.22.1" 2>&1 | tr '\r' '\n' | tail -n 15
+          bash gradlew :app:assembleLiteDebug :app:assembleLiteDebugAndroidTest -PeditorRegressionBuild -PtraceEmulatorBuild --max-workers=2 --console=plain --quiet 2>&1 | tail -n 100
           "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging app/build/outputs/apk/lite/debug/*.apk > info.txt
           grep -F "package: name='io.github.abdurazaaqmohammed.MPManager.editorregression'" info.txt
           sudo chown "$(id -un)" /dev/kvm
@@ -91,7 +95,7 @@ jobs:
           api-level: 35
           arch: x86_64
           disable-animations: true
-          script: bash gradlew :app:connectedLiteDebugAndroidTest -PeditorRegressionBuild -Pandroid.injected.build.abi=x86_64 "-Pandroid.testInstrumentationRunnerArguments.class=io.github.abdurazaaqmohammed.feature.system.ToolsHubDialogInstrumentedTest#methodTraceDownloadOpensLatestApk" --max-workers=2 --console=plain
+          script: bash gradlew :app:connectedLiteDebugAndroidTest -PeditorRegressionBuild -PtraceEmulatorBuild "-Pandroid.testInstrumentationRunnerArguments.class=io.github.abdurazaaqmohammed.feature.system.ToolsHubDialogInstrumentedTest#methodTraceDownloadOpensLatestApk" --max-workers=2 --console=plain
 
   publish:
     needs: [build, test]
