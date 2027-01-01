@@ -16,4 +16,7 @@
     <string name="screen_ocr_subtitle">离线识别屏幕和图片中的文字</string>
     <string name="archive_passwords_tool_subtitle">已保存的加密压缩包密码</string>
     <string name="archive_passwords_tool_title">压缩包密码</string>
+    <string name="method_trace_name">Method Trace</string>
+    <string name="method_trace_subtitle">从 GitHub 下载 APK 检查插件</string>
+    <string name="method_trace_update">下载最新 APK</string>
 </resources>

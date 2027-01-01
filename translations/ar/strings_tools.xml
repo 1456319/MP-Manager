@@ -14,4 +14,7 @@
     <string name="tool_color_subtitle">التقاط الألوان من أي شاشة</string>
     <string name="screen_ocr_title">نسخ النص من الشاشة</string>
     <string name="screen_ocr_subtitle">التعرف على نصوص الشاشات والصور دون اتصال</string>
+    <string name="method_trace_name">Method Trace</string>
+    <string name="method_trace_subtitle">إضافة فحص ملفات APK من GitHub</string>
+    <string name="method_trace_update">تنزيل أحدث ملف APK</string>
 </resources>

@@ -86,6 +86,11 @@ public class ToolsHubActivity extends BaseActivity {
     private static volatile List<PackDescriptor> sCachedCatalog;
     private int rebuildGeneration = 0;
 
+    private static final String METHOD_TRACE_PACKAGE = "app.p01e575440d404553bf491bdfeeccc24d.preview";
+    private static final String METHOD_TRACE_APK =
+            "https://github.com/1456319/License-tracer/releases/latest/download/Method-Trace.apk";
+    private enum Download { METHOD_TRACE }
+
     private record PackTool(PackDescriptor pack, PackDescriptor.ToolMeta tool) {}
     private record Header(String title, int count) {}
 
@@ -198,8 +203,11 @@ public class ToolsHubActivity extends BaseActivity {
         }
         List<Object> rows = buildRows(tools);
         List<PluginHost.ExternalPlugin> external = externalPlugins();
-        if (!external.isEmpty()) {
-            rows.add(new Header(getString(R.string.tools_hub_advanced_plugins), external.size()));
+        boolean offer = matches(getString(R.string.method_trace_name), getString(R.string.method_trace_subtitle),
+                METHOD_TRACE_PACKAGE) && installedExternal.stream().noneMatch(p -> METHOD_TRACE_PACKAGE.equals(p.packageName));
+        if (offer || !external.isEmpty()) {
+            rows.add(new Header(getString(R.string.tools_hub_advanced_plugins), external.size() + (offer ? 1 : 0)));
+            if (offer) rows.add(Download.METHOD_TRACE);
             rows.addAll(external);
         }
         return rows;
@@ -224,7 +232,11 @@ public class ToolsHubActivity extends BaseActivity {
     private List<PluginHost.ExternalPlugin> externalPlugins() {
         List<PluginHost.ExternalPlugin> out = new ArrayList<>();
         for (PluginHost.ExternalPlugin plugin : installedExternal) {
-            if (matches(String.valueOf(plugin.label), plugin.packageName)) out.add(plugin);
+            if (matches(String.valueOf(plugin.label), plugin.packageName)
+                    || (METHOD_TRACE_PACKAGE.equals(plugin.packageName)
+                    && matches(getString(R.string.method_trace_name), getString(R.string.method_trace_subtitle)))) {
+                out.add(plugin);
+            }
         }
         return out;
     }
@@ -241,6 +253,16 @@ public class ToolsHubActivity extends BaseActivity {
             }
         }
         return events;
+    }
+
+    // Android installs the external app. Keep the host pack loader out of this path.
+    private void downloadMethodTrace() {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(METHOD_TRACE_APK))
+                    .addCategory(Intent.CATEGORY_BROWSABLE));
+        } catch (android.content.ActivityNotFoundException | SecurityException unavailable) {
+            MpFeedback.show(this, getString(R.string.editor_no_browser_available), null);
+        }
     }
 
     private void showExternalDialog(PluginHost.ExternalPlugin ext) {
@@ -284,8 +306,9 @@ public class ToolsHubActivity extends BaseActivity {
             }
             boolean hasHooks = !HookRegistry.packageEntries(this, ext.packageName).isEmpty();
             List<String> events = externalEvents(ext.packageName);
-            if (hasHooks || !events.isEmpty()) {
-                LinearLayout controls = new LinearLayout(this);
+            boolean methodTrace = METHOD_TRACE_PACKAGE.equals(ext.packageName);
+            if (hasHooks || !events.isEmpty() || methodTrace) {
+                LinearLayout controls = new LinearLayout(builder.getContext());
                 controls.setOrientation(LinearLayout.VERTICAL);
                 int padding = Math.round(24 * getResources().getDisplayMetrics().density);
                 controls.setPadding(padding, 0, padding, 0);
@@ -309,6 +332,13 @@ public class ToolsHubActivity extends BaseActivity {
                             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                     np.topMargin = UiButtons.dp(this, 8);
                     controls.addView(notifications, np);
+                }
+                if (methodTrace) {
+                    MaterialButton download = UiButtons.create(builder.getContext(),
+                            R.string.method_trace_update, UiButtons.Variant.TONAL);
+                    download.setOnClickListener(v -> downloadMethodTrace());
+                    controls.addView(download, ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT);
                 }
                 builder.setView(controls);
             }
@@ -613,6 +643,18 @@ public class ToolsHubActivity extends BaseActivity {
             if (holder instanceof HeaderHolder) {
                 Header header = (Header) row;
                 ((HeaderHolder) holder).label.setText(header.title + "  ·  " + header.count);
+            } else if (holder instanceof ToolViewHolder h && row == Download.METHOD_TRACE) {
+                h.icon.setTag(null);
+                h.icon.setImageResource(R.drawable.tools_24px);
+                ImageViewCompat.setImageTintList(h.icon, ColorStateList.valueOf(
+                        MaterialColors.getColor(h.card, android.R.attr.colorPrimary)));
+                h.title.setText(R.string.method_trace_name);
+                h.subtitle.setText(R.string.method_trace_subtitle);
+                h.badge.setText(R.string.tools_hub_download_badge);
+                h.badge.setVisibility(View.VISIBLE);
+                h.card.setOnLongClickListener(null);
+                h.card.setLongClickable(false);
+                h.card.setOnClickListener(v -> downloadMethodTrace());
             } else if (holder instanceof ToolViewHolder h
                     && row instanceof PluginHost.ExternalPlugin ext) {
                 h.badge.setVisibility(View.GONE);

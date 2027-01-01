@@ -1,0 +1,137 @@
+name: MP Manager Trace
+on:
+  push:
+    branches: [main, release/method-trace]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: mp-trace-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: github.repository == '1456319/MP-Manager'
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install Android build tools
+        run: |
+          set -eo pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0" "ndk;29.0.14206865" "cmake;3.22.1" 2>&1 | tr '\r' '\n' | tail -n 15
+          python3 tools/check-ui-system.py --files app/src/main/java/io/github/abdurazaaqmohammed/feature/system/ToolsHubActivity.java
+      - name: Build the isolated Android app
+        env:
+          SIGNING_KEY: ${{ secrets.TRACE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.TRACE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.TRACE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.TRACE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          export RELEASE_STORE_FILE="$RUNNER_TEMP/trace.jks"
+          trap 'rm -f "$RELEASE_STORE_FILE"' EXIT
+          if [[ -n "$SIGNING_KEY" ]]; then
+            echo "$SIGNING_KEY" | base64 -d > "$RELEASE_STORE_FILE"
+            : "${RELEASE_STORE_PASSWORD:?}" "${RELEASE_KEY_ALIAS:?}" "${RELEASE_KEY_PASSWORD:?}"
+          else
+            export RELEASE_STORE_PASSWORD="$(openssl rand -hex 24)"
+            export RELEASE_KEY_PASSWORD="$RELEASE_STORE_PASSWORD" RELEASE_KEY_ALIAS=preview
+            keytool -genkeypair -alias preview -keystore "$RELEASE_STORE_FILE" \
+              -storepass:env RELEASE_STORE_PASSWORD -keypass:env RELEASE_KEY_PASSWORD \
+              -keyalg RSA -keysize 3072 -validity 3650 -dname "CN=MP Manager Trace Preview"
+          fi
+          unset SIGNING_KEY
+          bash gradlew :app:assembleFullRelease -PmethodTraceBuild -Pmp.arm64Only=true --max-workers=2 --console=plain --quiet 2>&1 | tail -n 100
+          mkdir dist
+          cp app/build/outputs/apk/full/release/*.apk dist/MP-Manager-Trace.apk
+          cd dist
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          "$tools/apksigner" verify --print-certs MP-Manager-Trace.apk > certificate.txt
+          "$tools/aapt" dump badging MP-Manager-Trace.apk > info.txt
+          grep -F "package: name='io.github.abdurazaaqmohammed.MPManager.methodtrace'" info.txt
+          "$tools/aapt" dump xmltree MP-Manager-Trace.apk AndroidManifest.xml > manifest.txt
+          grep -F 'android:label(' manifest.txt | grep -F '"MP Manager Trace"'
+          rm manifest.txt
+          grep -E "^native-code: +'arm64-v8a' *$" info.txt
+          sha256sum MP-Manager-Trace.apk > MP-Manager-Trace.apk.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MP-Manager-Trace-${{ github.sha }}
+          path: dist/
+          if-no-files-found: error
+
+  test:
+    if: github.repository == '1456319/MP-Manager'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Compile the test app
+        run: |
+          set -eo pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0" "ndk;29.0.14206865" "cmake;3.22.1" 2>&1 | tr '\r' '\n' | tail -n 15
+          bash gradlew :app:assembleLiteDebug :app:assembleLiteDebugAndroidTest -PeditorRegressionBuild -PtraceEmulatorBuild --max-workers=2 --console=plain --quiet 2>&1 | tail -n 100
+          "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging app/build/outputs/apk/lite/debug/*.apk > info.txt
+          grep -F "package: name='io.github.abdurazaaqmohammed.MPManager.editorregression'" info.txt
+          sudo chown "$(id -un)" /dev/kvm
+      - uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          arch: x86_64
+          disable-animations: true
+          script: bash gradlew :app:connectedLiteDebugAndroidTest -PeditorRegressionBuild -PtraceEmulatorBuild "-Pandroid.testInstrumentationRunnerArguments.class=io.github.abdurazaaqmohammed.feature.system.ToolsHubDialogInstrumentedTest#methodTraceDownloadOpensLatestApk" --max-workers=2 --console=plain
+
+  publish:
+    needs: [build, test]
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/release/method-trace'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: MP-Manager-Trace-${{ github.sha }}
+      - name: Publish the APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          sha256sum -c MP-Manager-Trace.apk.sha256
+          tag="trace-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          {
+            echo "Install MP-Manager-Trace.apk on an ARM64 phone. This fork uses a separate package ID."
+            echo "Open Tools and search for Method Trace. Tap the download card. Install the plugin and confirm trust in Tools."
+            echo
+            echo "This preview can use a different signing key on each build. Removing a previous preview deletes its data."
+            echo
+            echo "[Download Method Trace](https://github.com/1456319/License-tracer/releases/latest/download/Method-Trace.apk)"
+            echo
+            grep 'certificate SHA-256 digest' certificate.txt
+            echo
+            cat MP-Manager-Trace.apk.sha256
+          } > notes.md
+          head=$(gh api "repos/$GH_REPO/git/ref/heads/$GITHUB_REF_NAME" --jq .object.sha)
+          [[ "$head" == "$GITHUB_SHA" ]] || exit 0
+          gh release create "$tag" MP-Manager-Trace.apk MP-Manager-Trace.apk.sha256 \
+            --title "MP Manager Trace · Full ARM64 · $GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" \
+            --target "$GITHUB_SHA" --notes-file notes.md --latest
+          gh release download "$tag" --pattern MP-Manager-Trace.apk --dir downloaded
+          (cd downloaded && sha256sum -c ../MP-Manager-Trace.apk.sha256)

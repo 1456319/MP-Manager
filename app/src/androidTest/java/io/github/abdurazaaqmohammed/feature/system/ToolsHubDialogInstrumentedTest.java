@@ -211,6 +211,34 @@ public class ToolsHubDialogInstrumentedTest {
         return (T) field.get(target);
     }
 
+    @Test public void methodTraceDownloadOpensLatestApk() throws Exception {
+        android.app.Instrumentation.ActivityMonitor browser =
+                new android.app.Instrumentation.ActivityMonitor() {
+                    @Override public android.app.Instrumentation.ActivityResult onStartActivity(Intent intent) {
+                        assertEquals(Intent.ACTION_VIEW, intent.getAction());
+                        assertEquals("https://github.com/1456319/License-tracer/releases/latest/download/Method-Trace.apk",
+                                intent.getDataString());
+                        assertTrue(intent.hasCategory(Intent.CATEGORY_BROWSABLE));
+                        return new android.app.Instrumentation.ActivityResult(android.app.Activity.RESULT_CANCELED, null);
+                    }
+                };
+        instrumentation.runOnMainSync(() -> ((EditText) host.findViewById(R.id.tools_search))
+                .setText("Method Trace"));
+        pollUntil(() -> gridAdapterCount() == 2 && grid().findViewHolderForAdapterPosition(1) != null,
+                "Show one download card under the plugin header");
+        instrumentation.addMonitor(browser);
+        try {
+            instrumentation.runOnMainSync(() -> {
+                View card = grid().findViewHolderForAdapterPosition(1).itemView;
+                assertEquals(View.VISIBLE, card.findViewById(R.id.tool_badge).getVisibility());
+                assertTrue(card.performClick());
+            });
+            assertEquals(1, browser.getHits());
+        } finally {
+            instrumentation.removeMonitor(browser);
+        }
+    }
+
     @Test public void pluginInfoDialogChrome() throws Exception {
         pollUntil(() -> toolbarsWithMenuItem(3).size() > 0, "Tools hub toolbar laid out");
         instrumentation.runOnMainSync(() -> assertTrue(
